@@ -1,0 +1,15 @@
+---
+target = "~/.pi-main/agent/npm/node_modules/@raquezha/noheadroom/extensions/index.ts"
+---
+
+[find]
+function announceGuardSkip(ctx: ExtensionContext, reason: string, result: CompressResult, mode: HeadroomMode = "normal"): void {
+	if (mode === "silent") return;
+
+[/find]
+
+[replace]
+function announceGuardSkip(ctx: ExtensionContext, reason: string, result: CompressResult, mode: HeadroomMode = "normal"): void {
+	if (mode === "normal" || mode === "silent") return;
+
+[/replace]

@@ -1,0 +1,52 @@
+---
+target = "~/src/pi-mono/packages/coding-agent/src/modes/interactive/interactive-mode.ts"
+description = '''
+# Extension labels
+
+The `[find]` block anchors one line in Pi's interactive mode. The replacement changes only collapsed Extensions labels; expanded paths, resource loading, and settings are unchanged. Pi still sorts the formatted labels alphabetically.
+
+When activation replaces npm sources with installation paths, recover package name and root from the innermost `node_modules` path. Pass this display-only metadata through Pi's original label formatter. Existing npm/git source metadata is retained; local paths and unidentified packages keep Pi's normal fallback. Original npm version selectors cannot be recovered from a local installation path.
+
+Then remove everything through the last `/`, everything through the first `pi-` if present, and everything starting at the first `.` or `:`.
+
+Run regression tests (Node 22.13+):
+
+```sh
+node --test shared/pi/tests/test-extension-labels.mjs
+```
+
+Tests use the Pi checkout at `~/src/pi-mono`; override with `PI_MONO_ROOT`. No extra packages are required.
+'''
+---
+
+[find]
+				const extensionLabels = this.getCompactExtensionLabels(extensions);
+
+[/find]
+
+[replace]
+				// Restore npm identity lost when agent settings resolve packages to local paths.
+				// Only alter display metadata; resource loading and settings remain untouched.
+				const namedExtensions = extensions.map((extension) => {
+					if (this.isPackageSource(extension.sourceInfo)) return extension;
+					const normalizedPath = extension.path.replace(/\\/g, "/");
+					// Greedy prefix selects the innermost package for nested node_modules.
+					const npmPackage = normalizedPath.match(/^(.*\/node_modules\/((?:@[^/]+\/)?[^/]+))(?:\/|$)/);
+					if (!npmPackage) return extension;
+					return {
+						...extension,
+						sourceInfo: {
+							...extension.sourceInfo,
+							path: extension.path,
+							source: `npm:${npmPackage[2]}`,
+							scope: extension.sourceInfo?.scope ?? "user",
+							origin: "package" as const,
+							baseDir: npmPackage[1],
+						},
+					};
+				});
+				const extensionLabels = this.getCompactExtensionLabels(namedExtensions).map((label) =>
+					label.replace(/^.*\//, "").replace(/^.*?pi-/, "").split(/[.:]/, 1)[0]!,
+				);
+
+[/replace]

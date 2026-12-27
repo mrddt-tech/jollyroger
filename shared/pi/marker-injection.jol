@@ -1,0 +1,93 @@
+---
+target = "~/src/pi-mono/packages/coding-agent/src/core/resource-loader.ts"
+description = '''
+# Prompt marker injection
+
+The `marker-injection` patch modifies Pi’s `src/core/resource-loader.ts` to replace file markers in loaded prompt text with the referenced files’ contents.
+
+For example:
+
+```markdown
+Follow these instructions:
+%`~/projects/pi-dev/skills/pi-docs/SKILL.md`
+```
+
+## Behavior
+
+- Expansion runs when prompts are loaded on startup or reload, before `systemPromptOverride` or `appendSystemPromptOverride` callbacks.
+- It covers `SYSTEM.md`, `APPEND_SYSTEM.md`, and CLI system/append prompt inputs, whether supplied as files or inline text.
+- Markers use exactly `%` followed by a backtick, a nonempty path, and a closing backtick. Paths cannot contain backticks or line breaks.
+- Only absolute paths and home-directory paths (`~` or `~/…`) are accepted. Symlinks are followed; relative paths remain unchanged.
+- Each file is read as UTF-8, processed with Pi’s `stripFrontmatter()`, and trimmed of leading and trailing whitespace. No extra spaces or newlines are inserted.
+- Expansion is single-pass: markers inside inserted content are not expanded.
+- If reading or processing a referenced file fails, that marker remains unchanged without a warning. Other markers are still processed.
+
+Only the in-memory prompt changes; prompt files on disk are not rewritten.
+
+## Patch file
+
+`shared/pi/marker-injection.jol` contains the target path, matching source block, and replacement. Apply it with `jollyroger`.
+'''
+---
+
+[find]
+function resolvePromptInput(input: string | undefined, description: string): string | undefined {
+	if (!input) {
+		return undefined;
+	}
+
+	if (existsSync(input)) {
+		try {
+			return stripBom(readFileSync(input, "utf-8"));
+		} catch (error) {
+			console.error(chalk.yellow(`Warning: Could not read ${description} file ${input}: ${error}`));
+			return input;
+		}
+	}
+
+	return input;
+}
+
+[/find]
+
+[replace]
+import { isAbsolute } from "node:path";
+import { stripFrontmatter } from "../utils/frontmatter.ts";
+
+function expandPromptMarkers(prompt: string): string {
+	return prompt.replace(/%`([^`\r\n]+)`/g, (marker, path: string) => {
+		try {
+			// Reject relative paths before resolvePath makes them absolute.
+			if (
+				!isAbsolute(path) &&
+				path !== "~" &&
+				!path.startsWith("~/") &&
+				!(process.platform === "win32" && path.startsWith("~\\"))
+			) {
+				return marker;
+			}
+			return stripFrontmatter(readFileSync(resolvePath(path), "utf-8")).trim();
+		} catch {
+			return marker;
+		}
+	});
+}
+
+function resolvePromptInput(input: string | undefined, description: string): string | undefined {
+	if (!input) {
+		return undefined;
+	}
+
+	if (existsSync(input)) {
+		try {
+			return expandPromptMarkers(stripBom(readFileSync(input, "utf-8")));
+		} catch (error) {
+			console.error(chalk.yellow(`Warning: Could not read ${description} file ${input}: ${error}`));
+			return input;
+		}
+	}
+
+	return expandPromptMarkers(input);
+}
+
+[/replace]
